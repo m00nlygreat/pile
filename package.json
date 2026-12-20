@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "dev:lan": "next dev --hostname 0.0.0.0 --port 3000",
+    "dev": "node server.mjs --dev",
+    "dev:lan": "node server.mjs --dev --hostname 0.0.0.0 --port 3000",
     "build": "next build",
-    "start": "next start",
+    "start": "node server.mjs --production",
     "lint": "next lint"
   },
   "dependencies": {
@@ -24,8 +24,8 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
-    "trystero": "latest",
-    "unified": "^11.0.5"
+    "unified": "^11.0.5",
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "latest",

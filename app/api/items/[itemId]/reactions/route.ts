@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getBoardPayload, isAdminRequest, isItemVisible, toggleReaction } from "@/lib/db";
+import { getBoardPayload, getItemBoardId, isAdminRequest, isItemVisible, toggleReaction } from "@/lib/db";
+import { broadcastBoardChanged } from "@/lib/realtime-state.cjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ite
     return NextResponse.json({ error: "게시물을 찾을 수 없습니다." }, { status: 404 });
   }
   toggleReaction(decodedItemId, body.emoji, body.userId);
+  const itemBoardId = getItemBoardId(decodedItemId);
+  if (itemBoardId) await broadcastBoardChanged(itemBoardId);
   if (body.boardId) return NextResponse.json({ reactions: getBoardPayload(body.boardId, admin).reactions });
   return NextResponse.json({ ok: true });
 }

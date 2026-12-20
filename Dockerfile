@@ -32,6 +32,8 @@ RUN apk add --no-cache su-exec \
   && npm cache clean --force
 
 COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
+COPY server.mjs ./server.mjs
 COPY --from=builder /app/app ./app
 COPY --from=builder /app/components ./components
 COPY --from=builder /app/lib ./lib
@@ -46,4 +48,4 @@ RUN mkdir -p /app/data \
 EXPOSE 3000
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
-CMD ["npm", "run", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]
+CMD ["node", "server.mjs", "--hostname", "0.0.0.0", "--port", "3000"]

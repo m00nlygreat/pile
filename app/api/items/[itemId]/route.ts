@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { deleteItem, isAdminRequest, isItemVisible, moveItemToChannel, setPinned, updateChecklist } from "@/lib/db";
+import { deleteItem, getItemBoardId, isAdminRequest, isItemVisible, moveItemToChannel, setPinned, updateChecklist } from "@/lib/db";
+import { broadcastBoardChanged } from "@/lib/realtime-state.cjs";
 import { itemResponse } from "@/lib/item-response";
 
 export const runtime = "nodejs";
@@ -19,11 +20,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ it
     if (!isItemVisible(decodedItemId, admin)) {
       return NextResponse.json({ error: "게시물을 찾을 수 없습니다." }, { status: 404 });
     }
+    const boardId = getItemBoardId(decodedItemId);
     const result = updateChecklist(decodedItemId, body.taskIndex as number, body.checked);
     if (!result.ok) {
       const status = result.reason === "not-found" ? 404 : 400;
       return NextResponse.json({ error: "체크리스트 항목을 찾을 수 없습니다." }, { status });
     }
+    if (boardId) await broadcastBoardChanged(boardId);
     return NextResponse.json(result);
   }
   if (!admin) {

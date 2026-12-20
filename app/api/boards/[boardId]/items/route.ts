@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createItem, defaultChannelExists, isAdminRequest, wasBoardUserRemoved } from "@/lib/db";
+import { broadcastBoardChanged } from "@/lib/realtime-state.cjs";
 import { enrichLink } from "@/lib/link-meta";
 import type { FilePayload, ItemRecord, LinkPayload, UserRecord } from "@/lib/types";
 
@@ -67,5 +68,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ boa
     link,
     file: body.type === "file" ? body.file : undefined,
   });
+  await broadcastBoardChanged(boardId);
   return NextResponse.json(item);
 }

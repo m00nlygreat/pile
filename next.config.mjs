@@ -2,10 +2,7 @@
 const nextConfig = {
   // Development only: do not block the local/in-app preview origin.
   allowedDevOrigins: ["**.*", "null"],
-  serverExternalPackages: [],
-  experimental: {
-    useTypeScriptCli: true,
-  },
+  serverExternalPackages: ["ws"],
   async headers() {
     return [
       {

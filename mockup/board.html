@@ -354,10 +354,6 @@
   .toast svg{opacity:.8}
   @keyframes toastIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
 
-  /* peer pips */
-  .peer-pips{display:flex;align-items:center;gap:4px}
-  .peer-pip{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:white;font-size:11px;font-weight:700;flex:0 0 auto;border:2px solid var(--bg);letter-spacing:0;cursor:default}
-  .peer-pip-more{font-size:11px;color:var(--faint);padding:0 4px}
   .live-badge{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--faint);padding:5px 10px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface)}
   .live-dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:0 0 auto;transition:.3s}
   .live-dot.on{background:oklch(0.6 0.15 145);animation:livepulse 2.5s ease infinite}
@@ -381,7 +377,7 @@
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<!-- Trystero omitted in prototype: no real signaling server; multiplayer shows 'connecting' state -->
+<!-- Prototype only: online presence is represented by a numeric count. -->
 <script type="text/babel" src="tweaks-panel.jsx"></script>
 <script type="text/babel" src="pile-data.jsx"></script>
 <script type="text/babel" src="pile-items.jsx"></script>

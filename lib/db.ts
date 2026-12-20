@@ -788,6 +788,13 @@ export function isItemVisible(itemId: string, includeHidden = false) {
     .get(itemId, includeHidden ? 1 : 0));
 }
 
+export function getItemBoardId(itemId: string) {
+  const row = getDb().prepare("SELECT board_id as boardId FROM items WHERE id = ?").get(itemId) as
+    | { boardId: string }
+    | undefined;
+  return row ? String(row.boardId) : null;
+}
+
 export function getItemSource(itemId: string, includeHidden = false) {
   const row = getDb()
     .prepare("SELECT items.type, items.body, items.link_json, items.file_json FROM items JOIN channels ON channels.board_id = items.board_id AND channels.id = items.channel WHERE items.id = ? AND (? = 1 OR channels.hidden = 0)")

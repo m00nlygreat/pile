@@ -14,7 +14,9 @@ import { I } from "@/components/icons";
 import { renderMarkdown } from "@/components/markdown";
 import { countMarkdownChecklistTasks, toggleMarkdownChecklist } from "@/lib/markdown-checklist";
 import { rememberBoard } from "@/lib/recent-boards";
+import { subscribeRealtime } from "@/lib/realtime-client";
 import type { BoardPayload, ChannelRecord, FilePayload, ItemRecord, LinkPayload, UserRecord } from "@/lib/types";
+import type { RealtimeEvent, RealtimeSnapshot } from "@/lib/realtime-client";
 
 const POLL_EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
 const POLL_FENCE_RE = /(```poll\r?\n[\s\S]*?```)/;
@@ -40,15 +42,6 @@ type ItemContextState = { item: ItemRecord; x: number; y: number };
 type ShortcutOperation = "paste";
 type ShortcutState = "idle" | "running" | "blocked" | "empty" | "done";
 type FileSubmissionResult = { posted: number; total: number };
-type Peer = { name: string; color: string; x: number; docY: number };
-type TrysteroAction = { send: (...args: unknown[]) => void; onMessage?: unknown };
-type TrysteroRoom = {
-  makeAction: (name: string) => TrysteroAction;
-  onPeerJoin?: (peerId: string) => void;
-  onPeerLeave?: (peerId: string) => void;
-  leave?: () => void;
-};
-
 function uid(prefix = "n") {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -173,27 +166,52 @@ function createLocalUser() {
 
 function useLocalUser(boardId: string) {
   const [me, setMe] = useState<UserRecord | null>(null);
+  const [registeredFor, setRegisteredFor] = useState<{ boardId: string; userId: string } | null>(null);
   useEffect(() => {
+    let cancelled = false;
+    let retryTimer = 0;
+    let retryDelay = 1000;
     const key = `pile:user:${boardId}`;
     const saved = localStorage.getItem(key);
-    const user = saved ? (JSON.parse(saved) as UserRecord) : createLocalUser();
-    const next = { ...user, admin: false };
-    localStorage.setItem(key, JSON.stringify(next));
-    setMe(next);
-    saveBoardUser(boardId, next).then((res) => {
-      if (res.status !== 409) return;
-      const fresh = createLocalUser();
-      localStorage.setItem(key, JSON.stringify(fresh));
-      setMe(fresh);
-      return saveBoardUser(boardId, fresh);
-    }).catch(() => undefined);
+    let user = saved ? (JSON.parse(saved) as UserRecord) : createLocalUser();
+    user = { ...user, admin: false };
+    localStorage.setItem(key, JSON.stringify(user));
+    setMe(user);
+    setRegisteredFor(null);
+
+    const register = async () => {
+      try {
+        const response = await saveBoardUser(boardId, user);
+        if (cancelled) return;
+        if (response.status === 409) {
+          user = createLocalUser();
+          localStorage.setItem(key, JSON.stringify(user));
+          setMe(user);
+          void register();
+          return;
+        }
+        if (!response.ok) throw new Error("Participant registration failed");
+        setRegisteredFor({ boardId, userId: user.id });
+      } catch {
+        if (cancelled) return;
+        retryTimer = window.setTimeout(() => {
+          retryDelay = Math.min(retryDelay * 2, 30_000);
+          void register();
+        }, retryDelay);
+      }
+    };
+    void register();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+    };
   }, [boardId]);
   const update = useCallback((next: UserRecord) => {
     const key = `pile:user:${boardId}`;
     const user = { ...next, admin: false };
     localStorage.setItem(key, JSON.stringify(user));
     setMe(user);
-    saveBoardUser(boardId, user).catch(() => undefined);
+    void saveBoardUser(boardId, user).catch(() => undefined);
   }, [boardId]);
   const ensure = useCallback(() => {
     if (me) return me;
@@ -204,161 +222,134 @@ function useLocalUser(boardId: string) {
     setMe(next);
     return next;
   }, [boardId, me]);
-  return [me, update, ensure] as const;
+  return [me, update, ensure, registeredFor?.boardId === boardId && registeredFor.userId === me?.id] as const;
 }
 
-function useMultiplayer({
-  boardId,
-  myName,
-  feedRef,
-  onReceiveItem,
-  onReceiveReactions,
-}: {
-  boardId: string;
-  myName: string;
-  feedRef: React.RefObject<HTMLDivElement | null>;
-  onReceiveItem: (item: ItemRecord) => void;
-  onReceiveReactions: (reactions: BoardPayload["reactions"]) => void;
-}) {
-  const [peers, setPeers] = useState<Record<string, Peer>>({});
-  const [status, setStatus] = useState<"connecting" | "live">("connecting");
-  const [feedScrollTop, setFeedScrollTop] = useState(0);
-  const actions = useRef<Record<string, TrysteroAction>>({});
-  const onReceiveRef = useRef(onReceiveItem);
-  const onReceiveReactionsRef = useRef(onReceiveReactions);
-
-  useEffect(() => {
-    onReceiveRef.current = onReceiveItem;
-  }, [onReceiveItem]);
-  useEffect(() => {
-    onReceiveReactionsRef.current = onReceiveReactions;
-  }, [onReceiveReactions]);
-  useEffect(() => {
-    const feed = feedRef.current;
-    if (!feed) return;
-    const onScroll = () => setFeedScrollTop(feed.scrollTop);
-    feed.addEventListener("scroll", onScroll, { passive: true });
-    return () => feed.removeEventListener("scroll", onScroll);
-  }, [feedRef]);
-  useEffect(() => {
-    let room: TrysteroRoom | null = null;
-    let cancelled = false;
-    const peerColor = (id: string) => {
-      const colors = ["oklch(0.55 0.13 245)", "oklch(0.52 0.13 145)", "oklch(0.55 0.13 320)", "oklch(0.56 0.13 30)", "oklch(0.52 0.13 190)", "oklch(0.54 0.13 60)"];
-      let h = 0;
-      for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-      return colors[Math.abs(h) % colors.length];
-    };
-    if (!window.isSecureContext || !globalThis.crypto?.subtle) {
-      setStatus("connecting");
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    import("trystero").then((tr) => {
-      if (cancelled) return;
-      try {
-        room = tr.joinRoom({ appId: "pile-board-v1" }, boardId) as unknown as TrysteroRoom;
-      } catch {
-        setStatus("connecting");
-        return;
-      }
-      const curAct = room.makeAction("cur");
-      const namAct = room.makeAction("nam");
-      const itmAct = room.makeAction("itm");
-      const rxnAct = room.makeAction("rxn");
-      actions.current = { curAct, namAct, itmAct, rxnAct };
-      room.onPeerJoin = (pid: string) => {
-        setPeers((p) => ({ ...p, [pid]: { name: "…", color: peerColor(pid), x: -999, docY: -1 } }));
-        setStatus("live");
-        namAct.send(myName, { target: pid });
-      };
-      room.onPeerLeave = (pid: string) => setPeers((p) => Object.fromEntries(Object.entries(p).filter(([id]) => id !== pid)));
-      curAct.onMessage = ([x, docY]: [number, number], meta?: { peerId?: string }) => {
-        const peerId = meta?.peerId;
-        if (peerId) setPeers((p) => (p[peerId] ? { ...p, [peerId]: { ...p[peerId], x, docY } } : p));
-      };
-      namAct.onMessage = (name: string, meta?: { peerId?: string }) => {
-        const peerId = meta?.peerId;
-        if (peerId) setPeers((p) => ({ ...p, [peerId]: { ...(p[peerId] ?? { color: peerColor(peerId), x: -999, docY: -1 }), name } }));
-      };
-      itmAct.onMessage = (item: ItemRecord) => onReceiveRef.current(item);
-      rxnAct.onMessage = (next: BoardPayload["reactions"]) => onReceiveReactionsRef.current(next);
-      setStatus("live");
-    }).catch(() => {
-      if (!cancelled) setStatus("connecting");
-    });
-    return () => {
-      cancelled = true;
-      room?.leave?.();
-    };
-  }, [boardId, myName]);
-  useEffect(() => {
-    actions.current.namAct?.send(myName);
-  }, [myName]);
-  useEffect(() => {
-    let raf = 0;
-    let pending: [number, number] | null = null;
-    const onMove = (e: MouseEvent) => {
-      pending = [e.clientX, e.clientY + (feedRef.current?.scrollTop ?? 0)];
-      if (!raf) {
-        raf = requestAnimationFrame(() => {
-          if (pending) actions.current.curAct?.send(pending);
-          pending = null;
-          raf = 0;
-        });
-      }
-    };
-    window.addEventListener("mousemove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [feedRef]);
-  const broadcastItem = useCallback((item: ItemRecord) => actions.current.itmAct?.send(item), []);
-  const broadcastReactions = useCallback((next: BoardPayload["reactions"]) => actions.current.rxnAct?.send(next), []);
-  return { peers, feedScrollTop, status, broadcastItem, broadcastReactions };
-}
-
-function useBoardSync(boardId: string, onSync: (payload: BoardPayload) => void, hasRealtimePeer: boolean) {
+function useRealtimeConnection(boardId: string, userId: string | null, onSync: () => void) {
+  const [snapshot, setSnapshot] = useState<RealtimeSnapshot>({ status: "connecting", count: null });
   const onSyncRef = useRef(onSync);
-
   useEffect(() => {
     onSyncRef.current = onSync;
   }, [onSync]);
   useEffect(() => {
-    let cancelled = false;
-    let timer = 0;
-    let controller: AbortController | null = null;
+    setSnapshot({ status: "connecting", count: null });
+    if (!userId) return;
+    return subscribeRealtime(boardId, userId, (event: RealtimeEvent) => {
+      if (event.type === "state") setSnapshot(event.snapshot);
+      else if (event.type === "connected" || event.type === "board.changed") onSyncRef.current();
+    });
+  }, [boardId, userId]);
+  return snapshot;
+}
 
-    const sync = async () => {
-      if (cancelled || document.hidden) return;
-      controller = new AbortController();
+function sameBoardData(previous: unknown, incoming: unknown): boolean {
+  if (previous === incoming) return true;
+  if (Array.isArray(previous) && Array.isArray(incoming)) {
+    return previous.length === incoming.length &&
+      previous.every((value, index) => sameBoardData(value, incoming[index]));
+  }
+  if (
+    !previous || !incoming ||
+    typeof previous !== "object" || typeof incoming !== "object" ||
+    Array.isArray(previous) || Array.isArray(incoming)
+  ) return false;
+
+  const previousEntries = Object.entries(previous);
+  const incomingFields = incoming as Record<string, unknown>;
+  return previousEntries.length === Object.keys(incomingFields).length &&
+    previousEntries.every(([key, value]) => Object.hasOwn(incomingFields, key) && sameBoardData(value, incomingFields[key]));
+}
+
+function useBoardSync(
+  boardId: string,
+  onSync: (payload: BoardPayload) => void,
+  onlineCount: number | null,
+  requestRef: React.MutableRefObject<() => void>,
+) {
+  const onSyncRef = useRef(onSync);
+  const stateRef = useRef({
+    boardId,
+    revision: 0,
+    dirty: false,
+    inFlight: false,
+    controller: null as AbortController | null,
+  });
+  const drainRef = useRef<() => void>(() => undefined);
+
+  onSyncRef.current = onSync;
+  const requestSync = useCallback(() => {
+    const state = stateRef.current;
+    state.dirty = true;
+    state.revision += 1;
+    if (!document.hidden) drainRef.current();
+  }, []);
+  requestRef.current = requestSync;
+
+  drainRef.current = () => {
+    const state = stateRef.current;
+    if (state.inFlight || !state.dirty || document.hidden) return;
+    state.inFlight = true;
+    void (async () => {
       try {
-        const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, { cache: "no-store", signal: controller.signal });
-        if (res.ok && !cancelled) onSyncRef.current((await res.json()) as BoardPayload);
-      } catch {
-        // Best-effort backstop for P2P: the next tick will retry.
+        while (state.dirty && !document.hidden) {
+          state.dirty = false;
+          const revision = state.revision;
+          const currentBoardId = state.boardId;
+          const controller = new AbortController();
+          state.controller = controller;
+          try {
+            const response = await fetch(`/api/boards/${encodeURIComponent(currentBoardId)}`, {
+              cache: "no-store",
+              signal: controller.signal,
+            });
+            if (response.ok) {
+              const payload = (await response.json()) as BoardPayload;
+              if (!controller.signal.aborted && revision === state.revision && currentBoardId === state.boardId) {
+                onSyncRef.current(payload);
+              }
+            }
+          } catch {
+            // The periodic refresh retries if this request fails.
+          } finally {
+            if (state.controller === controller) state.controller = null;
+          }
+        }
       } finally {
-        controller = null;
-        if (!cancelled && !document.hidden) timer = window.setTimeout(sync, hasRealtimePeer ? 60_000 : 15_000);
+        state.inFlight = false;
+        if (state.dirty && !document.hidden) drainRef.current();
       }
-    };
+    })();
+  };
+
+  useEffect(() => {
+    const state = stateRef.current;
+    state.boardId = boardId;
+    state.revision += 1;
+    state.dirty = true;
+    state.controller?.abort();
+    drainRef.current();
     const onVisibilityChange = () => {
-      window.clearTimeout(timer);
-      if (document.hidden) controller?.abort();
-      else sync();
+      if (document.hidden) state.controller?.abort();
+      else requestSync();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (!document.hidden) sync();
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      controller?.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (state.boardId === boardId) {
+        state.revision += 1;
+        state.dirty = false;
+        state.controller?.abort();
+      }
     };
-  }, [boardId, hasRealtimePeer]);
+  }, [boardId, requestSync]);
+
+  useEffect(() => {
+    const interval = onlineCount !== null && onlineCount >= 2 ? 60_000 : 15_000;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) requestSync();
+    }, interval);
+    return () => window.clearInterval(timer);
+  }, [boardId, onlineCount, requestSync]);
 }
 
 function buildLink(url: string): LinkPayload {
@@ -385,7 +376,7 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
   const [admin, setAdmin] = useState(() => adminSessionCache ?? false);
   const [dragOver, setDragOver] = useState(false);
   const [newId, setNewId] = useState<string | null>(null);
-  const [me, setMe, ensureMe] = useLocalUser(boardId);
+  const [me, setMe, ensureMe, registered] = useLocalUser(boardId);
   const [toasts, toast] = useToasts();
   const [showShare, setShowShare] = useState(false);
   const [showParticipants, setShowParticipants] = useState(false);
@@ -467,22 +458,12 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
     window.setTimeout(() => setNewId(null), 900);
     requestAnimationFrame(() => feedRef.current?.scrollTo({ top: 0, behavior: "smooth" }));
   }, []);
-  const receiveItem = useCallback((item: ItemRecord) => {
-    setItems((prev) => {
-      const existing = prev.findIndex((old) => old.id === item.id);
-      if (existing < 0) return [item, ...prev];
-      const next = [...prev];
-      next[existing] = item;
-      return next;
-    });
-    setParticipants((prev) => (prev.some((user) => user.id === item.user.id) ? prev : [...prev, { ...item.user, admin: false }]));
-  }, []);
   const applyServerPayload = useCallback((payload: BoardPayload) => {
     setBoardDisplayName(payload.board.displayName || boardId);
-    setChannels(payload.channels);
-    setParticipants(payload.users);
-    setItems(payload.items);
-    setReactions(payload.reactions);
+    setChannels((previous) => sameBoardData(previous, payload.channels) ? previous : payload.channels);
+    setParticipants((previous) => sameBoardData(previous, payload.users) ? previous : payload.users);
+    setItems((previous) => sameBoardData(previous, payload.items) ? previous : payload.items);
+    setReactions((previous) => sameBoardData(previous, payload.reactions) ? previous : payload.reactions);
   }, [boardId]);
   const refreshChannelList = useCallback(async () => {
     const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, { cache: "no-store" });
@@ -492,17 +473,10 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
     setBoardDisplayName(payload.board.displayName || boardId);
     return payload.channels;
   }, [boardId]);
-  const applyReactions = useCallback((next: BoardPayload["reactions"]) => {
-    setReactions(next);
-  }, []);
-  const { peers, feedScrollTop, status, broadcastItem, broadcastReactions } = useMultiplayer({
-    boardId,
-    myName: me2.display || me2.nick,
-    feedRef,
-    onReceiveItem: receiveItem,
-    onReceiveReactions: applyReactions,
-  });
-  useBoardSync(boardId, applyServerPayload, Object.keys(peers).length > 0);
+  const syncRequestRef = useRef<() => void>(() => undefined);
+  const requestSync = useCallback(() => syncRequestRef.current(), []);
+  const realtime = useRealtimeConnection(boardId, registered ? me?.id ?? null : null, requestSync);
+  useBoardSync(boardId, applyServerPayload, realtime.count, syncRequestRef);
 
   const toggleChecklist = useCallback(async (itemId: string, taskIndex: number, checked: boolean) => {
     const item = items.find((candidate) => candidate.id === itemId);
@@ -529,11 +503,10 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
       const result = (await res.json()) as { body?: string };
       const body = result.body ?? optimisticBody;
       setItems((prev) => prev.map((old) => old.id === itemId && old.body === optimisticBody ? { ...old, body } : old));
-      broadcastItem({ ...item, body });
     } catch {
       revert();
     }
-  }, [broadcastItem, items, toast]);
+  }, [items, toast]);
 
   const counts = useMemo(() => {
     const next: Record<string, number> = {};
@@ -597,7 +570,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
     }
     const item = (await res.json()) as ItemRecord;
     addItem(item);
-    broadcastItem(item);
     return item;
   };
   const submitText = async (text: string) => {
@@ -627,7 +599,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
       }
       const item = (await res.json()) as ItemRecord;
       addItem(item);
-      broadcastItem(item);
       posted += 1;
     }));
     if (posted) toast(`${posted}개 파일을 올렸어요`, I.file);
@@ -979,7 +950,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
     if (res.ok) {
       const next = ((await res.json()) as { reactions: BoardPayload["reactions"] }).reactions;
       setReactions(next);
-      broadcastReactions(next);
     }
   };
   const renameMe = useCallback((display: string) => {
@@ -1022,7 +992,7 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
       {moveTarget && <MoveChannelModal admin={admin} channels={channels} item={moveTarget} onClose={() => setMoveTarget(null)} onMoved={moveItem} />}
       <div className="channel-content">
         <div className="channel-list">
-          <Topbar boardId={boardId} boardDisplayName={boardDisplayName} shareUrl={shareUrl} me={me2} admin={admin} peers={peers} status={status} onToggleAdmin={toggleAdmin} onRename={renameMe} onShare={() => setShowShare(true)} onShowParticipants={() => setShowParticipants(true)} />
+          <Topbar boardId={boardId} boardDisplayName={boardDisplayName} shareUrl={shareUrl} me={me2} admin={admin} onlineCount={realtime.count} status={realtime.status} onToggleAdmin={toggleAdmin} onRename={renameMe} onShare={() => setShowShare(true)} onShowParticipants={() => setShowParticipants(true)} />
           <Channels channels={channels} current={channel} counts={counts} admin={admin} onPick={pickChannel} onAdd={addChannel} onEdit={editChannel} onArchive={archiveChannel} onHide={hideChannel} onReorder={reorderChannelList} onDelete={deleteChannel} />
           {initialShortcut && shortcutState !== "done" && (
             <div className="shortcut-action" role="status" aria-live="polite">
@@ -1092,7 +1062,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
       </div>
       {dragOver && <DropOverlay />}
       <Toasts toasts={toasts} />
-      <CursorLayer peers={peers} feedScrollTop={feedScrollTop} />
     </div>
   );
 }
@@ -1327,10 +1296,17 @@ function MoveChannelModal({ admin, channels, item, onClose, onMoved }: { admin: 
   );
 }
 
-function Topbar({ boardId, boardDisplayName, shareUrl, me, admin, peers, status, onToggleAdmin, onRename, onShare, onShowParticipants }: { boardId: string; boardDisplayName: string; shareUrl: string; me: UserRecord; admin: boolean; peers: Record<string, Peer>; status: "connecting" | "live"; onToggleAdmin: () => void; onRename: (name: string) => void; onShare: () => void; onShowParticipants: () => void }) {
+function Topbar({ boardId, boardDisplayName, shareUrl, me, admin, onlineCount, status, onToggleAdmin, onRename, onShare, onShowParticipants }: { boardId: string; boardDisplayName: string; shareUrl: string; me: UserRecord; admin: boolean; onlineCount: number | null; status: RealtimeSnapshot["status"]; onToggleAdmin: () => void; onRename: (name: string) => void; onShare: () => void; onShowParticipants: () => void }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(me.display);
   const host = shareUrl ? new URL(shareUrl).host : "";
+  const connectionLabel = status === "kicked"
+    ? "접속 종료"
+    : status === "reconnecting"
+      ? "재연결 중"
+      : status === "live" && onlineCount !== null
+        ? `${onlineCount}명`
+        : "연결 중";
   return (
     <header className="topbar">
       <div className="tb-left">
@@ -1341,8 +1317,7 @@ function Topbar({ boardId, boardDisplayName, shareUrl, me, admin, peers, status,
         <button className="board-url" onClick={onShare} title="보드 URL 공유"><span className="bu-host">{host ? `${host}/` : ""}</span><span className="bu-id">{boardId}</span><I.share s={13} /></button>
       </div>
       <div className="tb-right">
-        <PeerPips peers={peers} />
-        <button className={`live-badge ${admin ? "is-manageable" : ""}`} title={admin ? "모든 참가자 관리" : status === "live" ? "실시간 연결됨" : "연결 중"} onClick={() => { if (admin) onShowParticipants(); }}><span className={`live-dot ${status === "live" ? "on" : ""}`} />{status === "live" ? `${Object.keys(peers).length + 1}명` : "연결 중"}</button>
+        <button className={`live-badge ${admin ? "is-manageable" : ""}`} title={admin ? "모든 참가자 관리" : connectionLabel} onClick={() => { if (admin) onShowParticipants(); }}><span className={`live-dot ${status === "live" ? "on" : ""}`} />{connectionLabel}</button>
         {editing ? (
           <span className="name-edit">
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
@@ -2018,6 +1993,7 @@ async function readClipboardPayload() {
 }
 
 function MarkdownPreview({ source, nested = false, taskIndexOffset = 0, onTaskToggle }: { source: string; nested?: boolean; taskIndexOffset?: number; onTaskToggle?: (taskIndex: number, checked: boolean) => void }) {
+  const html = useMemo(() => ({ __html: renderMarkdown(source) }), [source]);
   const copyCode = async (event: React.MouseEvent<HTMLDivElement>) => {
     const checkbox = (event.target as HTMLElement).closest<HTMLInputElement>("input.md-box[data-task-index]");
     if (checkbox && onTaskToggle) {
@@ -2044,7 +2020,7 @@ function MarkdownPreview({ source, nested = false, taskIndexOffset = 0, onTaskTo
       }, 1600);
     }
   };
-  return <div className={nested ? undefined : "md"} onClick={copyCode} dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />;
+  return <div className={nested ? undefined : "md"} onClick={copyCode} dangerouslySetInnerHTML={html} />;
 }
 
 function parsePollChoices(fence: string) {
@@ -2120,18 +2096,4 @@ function DropOverlay() {
 
 function Toasts({ toasts }: { toasts: Toast[] }) {
   return <div className="toasts">{toasts.map(({ id, msg, Icon }) => <div className="toast" key={id}>{Icon && <Icon s={15} />}<span>{msg}</span></div>)}</div>;
-}
-
-function PeerPips({ peers }: { peers: Record<string, Peer> }) {
-  const list = Object.values(peers);
-  if (!list.length) return null;
-  return <div className="peer-pips">{list.slice(0, 6).map((peer, i) => <span key={i} className="peer-pip" style={{ background: peer.color }} title={peer.name}>{(peer.name || "?")[0].toUpperCase()}</span>)}{list.length > 6 && <span className="peer-pip-more">+{list.length - 6}</span>}</div>;
-}
-
-function CursorLayer({ peers, feedScrollTop }: { peers: Record<string, Peer>; feedScrollTop: number }) {
-  return <div className="cursor-layer">{Object.entries(peers).map(([id, peer]) => {
-    const screenY = peer.docY - feedScrollTop;
-    if (screenY < -60 || screenY > window.innerHeight + 20) return null;
-    return <div key={id} className="remote-cursor" style={{ left: peer.x, top: screenY }}><svg width="18" height="20" viewBox="0 0 18 20" fill="none"><path d="M2 1.5L15.5 9L9.5 11.5L7 18L2 1.5Z" fill={peer.color} stroke="white" strokeWidth="1.6" strokeLinejoin="round" /></svg><span style={{ background: peer.color }}>{peer.name || "…"}</span></div>;
-  })}</div>;
 }

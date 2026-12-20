@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createItem, defaultChannelExists, isAdminRequest, wasBoardUserRemoved } from "@/lib/db";
+import { broadcastBoardChanged } from "@/lib/realtime-state.cjs";
 import { deleteStoredFile, saveStoredFile } from "@/lib/file-storage";
 import type { UserRecord } from "@/lib/types";
 
@@ -60,6 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ boa
         url: `/api/files/${encodeURIComponent(itemId)}`,
       },
     });
+    await broadcastBoardChanged(boardId);
     return NextResponse.json(item);
   } catch (error) {
     await deleteStoredFile(itemId);

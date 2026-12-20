@@ -677,15 +677,6 @@ button.submission-person.submitted:hover { border-color: var(--accent); backgrou
 .toast { display: flex; align-items: center; gap: 8px; background: oklch(0.30 0.012 64); color: oklch(0.96 0.008 84); font-size: 13px; font-weight: 520; padding: 9px 16px; border-radius: 999px; box-shadow: 0 8px 24px -8px oklch(0.3 0.04 60 / .5); animation: toastIn .25s cubic-bezier(.2,.9,.3,1); white-space: nowrap; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 
-.peer-pips { display: flex; align-items: center; gap: 4px; }
-.peer-pip { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 11px; font-weight: 700; flex: 0 0 auto; border: 2px solid var(--bg); cursor: default; }
-.peer-pip-more { font-size: 11px; color: var(--faint); padding: 0 4px; }
-.cursor-layer { position: fixed; inset: 0; pointer-events: none; z-index: 9990; overflow: hidden; }
-.remote-cursor { position: fixed; pointer-events: none; user-select: none; }
-.remote-cursor svg { display: block; }
-.remote-cursor span { display: inline-block; margin-top: 2px; margin-left: 5px; color: white; font-size: 11px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .22); }
-
-
 @media (prefers-reduced-motion: no-preference) {
   .card.is-new { animation: settle .55s cubic-bezier(.2,.85,.3,1); }
 }

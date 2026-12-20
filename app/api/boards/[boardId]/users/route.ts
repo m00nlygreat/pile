@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest, listBoardUsers, removeBoardUser, upsertBoardUser, wasBoardUserRemoved } from "@/lib/db";
+import { broadcastBoardChanged, kickBoardUser } from "@/lib/realtime-state.cjs";
 import type { UserRecord } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -28,7 +29,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ boa
   if (wasBoardUserRemoved(boardId, body.id)) {
     return NextResponse.json({ resetId: true }, { status: 409 });
   }
-  return NextResponse.json(upsertBoardUser(boardId, body));
+  const user = upsertBoardUser(boardId, body);
+  await broadcastBoardChanged(boardId);
+  return NextResponse.json(user);
 }
 
 export async function GET(_: Request, { params }: { params: Promise<{ boardId: string }> }) {
@@ -46,6 +49,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ b
   const { boardId: rawBoardId } = await params;
   const body = (await request.json().catch(() => null)) as { userId?: string } | null;
   if (!body?.userId) return NextResponse.json({ error: "참가자 정보가 필요합니다." }, { status: 400 });
-  removeBoardUser(decodeURIComponent(rawBoardId), body.userId);
+  const boardId = decodeURIComponent(rawBoardId);
+  removeBoardUser(boardId, body.userId);
+  await kickBoardUser(boardId, body.userId);
   return NextResponse.json({ ok: true });
 }

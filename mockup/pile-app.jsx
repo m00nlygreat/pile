@@ -169,7 +169,7 @@ function Composer({ onSubmit, onPaste }) {
 }
 
 /* ---------------------------------- topbar -------------------------------- */
-function Topbar({ board, me, admin, onToggleAdmin, onRename, onCopyUrl, peers, multiStatus }) {
+function Topbar({ board, me, admin, onToggleAdmin, onRename, onCopyUrl, onlineCount, multiStatus }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(me.display);
   return (
@@ -182,10 +182,9 @@ function Topbar({ board, me, admin, onToggleAdmin, onRename, onCopyUrl, peers, m
         </button>
       </div>
       <div className="tb-right">
-        {Object.keys(peers).length > 0 && <PeerPips peers={peers} />}
         <div className="live-badge" title={multiStatus === 'live' ? '실시간 연결됨' : '연결 중…'}>
           <span className={`live-dot ${multiStatus === 'live' ? 'on' : ''}`} />
-          {multiStatus === 'live' ? `${Object.keys(peers).length + 1}명` : '연결 중'}
+          {multiStatus === 'live' ? `${onlineCount}명` : multiStatus === 'reconnecting' ? '재연결 중' : '연결 중'}
         </div>
         {editing ?
         <span className="name-edit">
@@ -270,24 +269,17 @@ function App() {
   const me2 = admin ? { ...me, display: me.display, admin: true } : me;
 
   /* ── 멀티플레이어 ── */
-  const { peers, feedScrollTop, status: multiStatus, broadcastItem } = window.useMultiplayer({
-    roomId: board,
-    myName: me.display || me.nick,
-    feedRef: scrollRef,
-    onReceiveItem: addItem
-  });
+  const { onlineCount, status: multiStatus } = window.usePresenceMock();
 
   const onSubmitText = (text) => {
     const it = buildFromText(text, me2, curSession, channel);
     addItem(it);
-    broadcastItem(it);
     toast(it.type === "link" ? "링크를 올렸어요" : "텍스트를 올렸어요", it.type === "link" ? I.link : I.text);
   };
   const onFiles = (files) => {
     [...files].forEach((f, k) => setTimeout(() => {
       const it = buildFromFile(f, me2, curSession, channel);
       addItem(it);
-      broadcastItem(it);
     }, k * 120));
     toast(`${files.length}개 파일을 올렸어요`, I.file);
   };
@@ -378,7 +370,7 @@ function App() {
       onToggleAdmin={() => {setAdmin((a) => !a);toast(admin ? "관리자 모드를 껐어요" : "관리자 모드 · 모든 아이템 관리 가능", I.shield);}}
       onRename={(n) => {setMe((m) => ({ ...m, display: n }));}}
       onCopyUrl={onCopyUrl}
-      peers={peers}
+      onlineCount={onlineCount}
       multiStatus={multiStatus} />
       <Channels channels={channels} current={channel} counts={counts} onPick={setChannel} admin={admin} onAdd={onAddChannel} />
 
@@ -430,7 +422,6 @@ function App() {
       </div>
 
       <TweaksUI t={t} setTweak={setTweak} />
-      <CursorLayer peers={peers} feedScrollTop={feedScrollTop} />
     </div>);
 
 }
