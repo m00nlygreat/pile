@@ -1016,32 +1016,32 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
         }
       }}
     >
-      <Topbar boardId={boardId} boardDisplayName={boardDisplayName} shareUrl={shareUrl} me={me2} admin={admin} peers={peers} status={status} onToggleAdmin={toggleAdmin} onRename={renameMe} onShare={() => setShowShare(true)} onShowParticipants={() => setShowParticipants(true)} />
       {showShare && shareUrl && <UrlModal url={shareUrl} boardId={boardId} displayName={boardDisplayName} admin={admin} onSaveName={saveBoardDisplayName} onClose={() => setShowShare(false)} />}
       {showParticipants && admin && <ParticipantsModal boardId={boardId} me={me2} onClose={() => setShowParticipants(false)} onKicked={(userId) => setParticipants((current) => current.filter((user) => user.id !== userId))} />}
       {itemContext && <ItemContextMenu admin={admin} state={itemContext} onClose={() => setItemContext(null)} onMove={() => { setMoveTarget(itemContext.item); setItemContext(null); }} onCopyLink={(item) => { void copyItemLink(item); setItemContext(null); }} onOpenLink={(item) => { openItemLink(item); setItemContext(null); }} />}
       {moveTarget && <MoveChannelModal admin={admin} channels={channels} item={moveTarget} onClose={() => setMoveTarget(null)} onMoved={moveItem} />}
-      <Channels channels={channels} current={channel} counts={counts} admin={admin} onPick={pickChannel} onAdd={addChannel} onEdit={editChannel} onArchive={archiveChannel} onHide={hideChannel} onReorder={reorderChannelList} onDelete={deleteChannel} />
-      {initialShortcut && shortcutState !== "done" && (
-        <div className="shortcut-action" role="status" aria-live="polite">
-          <span>
-            {shortcutState === "running"
-              ? "클립보드 내용을 게시하는 중…"
-              : shortcutState === "empty"
-                ? "클립보드에 게시할 텍스트나 파일이 없습니다."
-                : "자동 읽기가 차단됐어요. 버튼을 눌러 다시 시도하거나 Ctrl+V를 누르세요."}
-          </span>
-          <button
-            className="btn-pri"
-            onClick={() => void runShortcut()}
-            disabled={shortcutState === "running"}
-          >
-            {shortcutState === "running" ? "처리 중…" : "클립보드에서 게시"}
-          </button>
-        </div>
-      )}
       <div className="channel-content">
         <div className="channel-list">
+          <Topbar boardId={boardId} boardDisplayName={boardDisplayName} shareUrl={shareUrl} me={me2} admin={admin} peers={peers} status={status} onToggleAdmin={toggleAdmin} onRename={renameMe} onShare={() => setShowShare(true)} onShowParticipants={() => setShowParticipants(true)} />
+          <Channels channels={channels} current={channel} counts={counts} admin={admin} onPick={pickChannel} onAdd={addChannel} onEdit={editChannel} onArchive={archiveChannel} onHide={hideChannel} onReorder={reorderChannelList} onDelete={deleteChannel} />
+          {initialShortcut && shortcutState !== "done" && (
+            <div className="shortcut-action" role="status" aria-live="polite">
+              <span>
+                {shortcutState === "running"
+                  ? "클립보드 내용을 게시하는 중…"
+                  : shortcutState === "empty"
+                    ? "클립보드에 게시할 텍스트나 파일이 없습니다."
+                    : "자동 읽기가 차단됐어요. 버튼을 눌러 다시 시도하거나 Ctrl+V를 누르세요."}
+              </span>
+              <button
+                className="btn-pri"
+                onClick={() => void runShortcut()}
+                disabled={shortcutState === "running"}
+              >
+                {shortcutState === "running" ? "처리 중…" : "클립보드에서 게시"}
+              </button>
+            </div>
+          )}
           <main className="feed" ref={feedRef}>
             <div className="feed-inner">
               <PinnedSection onOpen={openDetail} selectedId={detailId} items={pinnedItems} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} />
@@ -1077,7 +1077,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
         {detail && (
           <aside className="item-detail" aria-label="게시물 상세">
             <div className="pinned-head">
-              <span className="pinned-lbl">게시물 상세</span>
               <span className="pinned-nav">
                 <button className="pnav-btn" aria-label="이전 게시물" disabled={detailIndex === 0} onClick={() => setDetailId(channelItems[detailIndex - 1].id)}>‹</button>
                 <span className="pnav-pos" aria-live="polite">{detailIndex + 1} / {channelItems.length}</span>
