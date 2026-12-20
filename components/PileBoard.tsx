@@ -582,9 +582,8 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
   };
   const submitFiles = async (files: FileList | File[]) => {
     const sourceFiles = Array.from(files);
-    const list = sourceFiles.filter((file) => file.size <= 20 * 1024 * 1024);
     let posted = 0;
-    await Promise.all(list.map(async (file, index) => {
+    await Promise.all(sourceFiles.map(async (file, index) => {
       await new Promise((resolve) => window.setTimeout(resolve, index * 120));
       const author = ensureMe();
       const user = admin ? { ...author, admin: true, display: author.display || author.nick } : author;
@@ -602,7 +601,6 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
       posted += 1;
     }));
     if (posted) toast(`${posted}개 파일을 올렸어요`, I.file);
-    if (sourceFiles.length > list.length) toast("20MB를 초과한 파일은 올릴 수 없어요", I.file);
     return { posted, total: sourceFiles.length };
   };
 

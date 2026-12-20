@@ -8,8 +8,6 @@ import type { UserRecord } from "@/lib/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
-
 function parseUser(value: FormDataEntryValue | null): UserRecord | null {
   if (typeof value !== "string") return null;
   try {
@@ -38,8 +36,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ boa
   if (wasBoardUserRemoved(boardId, user.id)) {
     return NextResponse.json({ error: "다시 접속하면 새 참가자로 참여할 수 있습니다.", resetId: true }, { status: 409 });
   }
-  if (!(file instanceof File) || !file.name || file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: "파일이 없거나 20MB를 초과했습니다." }, { status: 400 });
+  if (!(file instanceof File) || !file.name) {
+    return NextResponse.json({ error: "파일 이름이 필요합니다." }, { status: 400 });
   }
 
   const itemId = `it_${randomUUID().replaceAll("-", "")}`;

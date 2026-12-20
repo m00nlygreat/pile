@@ -7,8 +7,6 @@ import type { FilePayload, ItemRecord, LinkPayload, UserRecord } from "@/lib/typ
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
-
 function validUser(value: unknown): value is UserRecord {
   return Boolean(
     value &&
@@ -52,8 +50,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ boa
   if (body.type === "link" && !body.link?.url) {
     return NextResponse.json({ error: "URL이 필요합니다." }, { status: 400 });
   }
-  if (body.type === "file" && (!body.file?.name || body.file.size > MAX_FILE_BYTES)) {
-    return NextResponse.json({ error: "파일이 없거나 20MB를 초과했습니다." }, { status: 400 });
+  if (body.type === "file" && !body.file?.name) {
+    return NextResponse.json({ error: "파일 이름이 필요합니다." }, { status: 400 });
   }
   const link = body.type === "link" && body.link
     ? await enrichLink(body.link).catch(() => body.link)
