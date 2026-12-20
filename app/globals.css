@@ -757,3 +757,41 @@ button.submission-person.submitted:hover { border-color: var(--accent); backgrou
   .submission-nav.prev { left: 8px; }
   .submission-nav.next { right: 8px; }
 }
+
+.channel-content, .channel-list, .item-detail {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+.channel-list { position: relative; flex-direction: column; }
+.card.preview { cursor: pointer; }
+.card.preview[aria-current] { border-color: var(--accent); outline: 1px solid var(--accent); }
+.preview :is(.link-title, .yt-title), .preview .card-body > .md {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: clip;
+}
+.preview .yt-embed { max-height: 280px; }
+.preview .link-img { max-height: 240px; }
+.item-detail .link-desc { display: block; }
+.item-detail { flex-direction: column; border-left: 1px solid var(--hair-2); background: var(--bg); }
+.item-detail .pinned-head { margin: 0; padding: 12px 24px; }
+.item-detail .pnav-btn { width: 34px; height: 34px; }
+.item-detail .pnav-btn:disabled { opacity: .4; cursor: default; pointer-events: none; }
+.detail-scroll { overflow: auto; overscroll-behavior: contain; padding: 2px 24px calc(24px + var(--safe-bottom)); }
+.item-detail .card, .item-detail .card:hover { transform: none; }
+.item-detail .file-preview { max-height: none; object-fit: contain; }
+.item-detail .card-head, .channel-list:has(+ .item-detail) .card-head { flex-wrap: wrap; }
+@media (min-width: 761px) {
+  .app.col-two .channel-list:has(+ .item-detail) .session-items { column-count: 1; }
+  .channel-list:has(+ .item-detail) .pinned-pile { width: 96%; }
+}
+@media (max-width: 760px) {
+  .item-detail { position: fixed; inset: 0; z-index: 50; border: 0; padding-top: var(--safe-top); }
+  .item-detail .pinned-head, .detail-scroll { padding-inline: max(12px, var(--safe-left)) max(12px, var(--safe-right)); }
+  .app:has(.item-detail) :is(.topbar, .channels, .channel-list, .shortcut-action) { interactivity: inert; }
+}

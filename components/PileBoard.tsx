@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
@@ -541,6 +541,41 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
     return next;
   }, [items]);
   const channelItems = items.filter((item) => item.channel === channel).sort((a, b) => b.t - a.t);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailIndex = channelItems.findIndex(item => item.id === detailId);
+  const detail = channelItems[detailIndex];
+  const opener = useRef<HTMLElement | null>(null);
+  const originalScroll = useRef(0);
+  const openDetail = (id: string, card: HTMLElement) => {
+    if (!detail) originalScroll.current = feedRef.current?.scrollTop ?? 0;
+    opener.current = card;
+    setDetailId(id);
+  };
+
+  useLayoutEffect(() => {
+    if (detail && window.matchMedia("(min-width: 761px)").matches) {
+      const selected = feedRef.current?.querySelector(".session .preview[aria-current]");
+      const target = opener.current?.dataset.itemId === detail.id ? opener.current : selected;
+      target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    } else if (!detail && opener.current) {
+      if (opener.current.isConnected) {
+        feedRef.current?.scrollTo({ top: originalScroll.current, behavior: "instant" });
+        opener.current.focus({ preventScroll: true });
+      }
+      opener.current = null;
+      setDetailId(null);
+    }
+  }, [detail?.id]);
+
+  useEffect(() => {
+    if (!detailId || itemContext || moveTarget || showShare || showParticipants) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !(event.target as Element)?.closest?.("input, textarea, [role=dialog]")) setDetailId(null);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [detailId, itemContext, moveTarget, showShare, showParticipants]);
+
   const pinnedItems = channelItems.filter((item) => item.pinned);
   const groups = [...new Set(channelItems.map((item) => dateKey(item.t)))].sort().reverse().map((key) => {
     const groupItems = channelItems.filter((item) => dateKey(item.t) === key).sort((a, b) => b.t - a.t);
@@ -1005,37 +1040,57 @@ export function PileBoard({ boardId, initialChannelSlug = "default", initialData
           </button>
         </div>
       )}
-      <main className="feed" ref={feedRef}>
-        <div className="feed-inner">
-          <PinnedSection items={pinnedItems} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} />
-          {currentChannel?.type === "submission" ? (
-            <SubmissionBoard participants={participants} items={channelItems} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} />
-          ) : (
-            <>
-              {groups.length === 0 ? (
-                <EmptyState />
+      <div className="channel-content">
+        <div className="channel-list">
+          <main className="feed" ref={feedRef}>
+            <div className="feed-inner">
+              <PinnedSection onOpen={openDetail} selectedId={detailId} items={pinnedItems} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} />
+              {currentChannel?.type === "submission" ? (
+                <SubmissionBoard participants={participants} items={channelItems} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} />
               ) : (
-                groups.map((group) => (
-                  <section className="session" key={group.key}>
-                    <div className="session-head">
-                      <span className="session-date-lbl">{dateLabel(group.ts)}</span>
-                      <span className="session-line" />
-                      <span className="session-count">{group.items.length}개</span>
-                    </div>
-                    <div className="session-items">
-                      {group.items.map((item, idx) => (
-                        <ItemCard key={item.id} item={item} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions[item.id] ?? {}} isPinned={false} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} isNew={item.id === newId} style={{ "--rot": `${(idx % 3 - 1) * 0.7}deg` } as React.CSSProperties} />
-                      ))}
-                    </div>
-                  </section>
-                ))
+                <>
+                  {groups.length === 0 ? (
+                    <EmptyState />
+                  ) : (
+                    groups.map((group) => (
+                      <section className="session" key={group.key}>
+                        <div className="session-head">
+                          <span className="session-date-lbl">{dateLabel(group.ts)}</span>
+                          <span className="session-line" />
+                          <span className="session-count">{group.items.length}개</span>
+                        </div>
+                        <div className="session-items">
+                          {group.items.map((item, idx) => (
+                            <ItemCard onOpen={openDetail} selected={item.id === detailId} key={item.id} item={item} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions[item.id] ?? {}} isPinned={false} onTogglePin={togglePin} onTaskToggle={toggleChecklist} dense={dense} isNew={item.id === newId} style={{ "--rot": `${(idx % 3 - 1) * 0.7}deg` } as React.CSSProperties} />
+                          ))}
+                        </div>
+                      </section>
+                    ))
+                  )}
+                  <div className="feed-end">— 더미의 끝 —</div>
+                </>
               )}
-              <div className="feed-end">— 더미의 끝 —</div>
-            </>
-          )}
+            </div>
+          </main>
+          <Composer onSubmitText={submitText} onSubmitFiles={submitFiles} />
         </div>
-      </main>
-      <Composer onSubmitText={submitText} onSubmitFiles={submitFiles} />
+        {detail && (
+          <aside className="item-detail" aria-label="게시물 상세">
+            <div className="pinned-head">
+              <span className="pinned-lbl">게시물 상세</span>
+              <span className="pinned-nav">
+                <button className="pnav-btn" aria-label="이전 게시물" disabled={detailIndex === 0} onClick={() => setDetailId(channelItems[detailIndex - 1].id)}>‹</button>
+                <span className="pnav-pos" aria-live="polite">{detailIndex + 1} / {channelItems.length}</span>
+                <button className="pnav-btn" aria-label="다음 게시물" disabled={detailIndex === channelItems.length - 1} onClick={() => setDetailId(channelItems[detailIndex + 1].id)}>›</button>
+              </span>
+              <button autoFocus className="participants-close" aria-label="상세 닫기" onClick={() => setDetailId(null)}>×</button>
+            </div>
+            <div className="detail-scroll" key={detail.id}>
+              <ItemCard item={detail} me={me2} admin={admin} onDelete={deleteItem} onCopy={copyItem} onReact={react} reactions={reactions[detail.id] ?? {}} isPinned={detail.pinned} onTogglePin={togglePin} onTaskToggle={toggleChecklist} />
+            </div>
+          </aside>
+        )}
+      </div>
       {dragOver && <DropOverlay />}
       <Toasts toasts={toasts} />
       <CursorLayer peers={peers} feedScrollTop={feedScrollTop} />
@@ -1904,14 +1959,27 @@ function Placeholder({ label, h = 150 }: { label: string; h?: number }) {
   return <div className="ph" style={{ height: h }}><svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id={id} width="9" height="9" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="oklch(0.93 0.012 80)" /><line x1="0" y1="0" x2="0" y2="9" stroke="oklch(0.88 0.02 75)" strokeWidth="4" /></pattern></defs><rect width="100%" height="100%" fill={`url(#${id})`} /></svg><span className="ph-label">{label}</span></div>;
 }
 
-function ItemCard({ item, me, admin, onDelete, onCopy, onReact, reactions, dense, isNew, isPinned, onTogglePin, onTaskToggle, style }: { item: ItemRecord; me: UserRecord; admin: boolean; onDelete: (item: ItemRecord) => void; onCopy: (item: ItemRecord) => void; onReact: (itemId: string, emoji: string) => void; reactions: Record<string, string[]>; dense?: boolean; isNew?: boolean; isPinned: boolean; onTogglePin: (item: ItemRecord) => void; onTaskToggle: (itemId: string, taskIndex: number, checked: boolean) => void; style?: React.CSSProperties }) {
+type OpenDetail = (id: string, card: HTMLElement) => void;
+
+function ItemCard({ onOpen, selected, item, me, admin, onDelete, onCopy, onReact, reactions, dense, isNew, isPinned, onTogglePin, onTaskToggle, style }: { onOpen?: OpenDetail; selected?: boolean; item: ItemRecord; me: UserRecord; admin: boolean; onDelete: (item: ItemRecord) => void; onCopy: (item: ItemRecord) => void; onReact: (itemId: string, emoji: string) => void; reactions: Record<string, string[]>; dense?: boolean; isNew?: boolean; isPinned: boolean; onTogglePin: (item: ItemRecord) => void; onTaskToggle: (itemId: string, taskIndex: number, checked: boolean) => void; style?: React.CSSProperties }) {
   const isPoll = item.type === "text" && POLL_FENCE_RE.test(item.body ?? "");
   const effectiveType = isPoll ? "poll" : item.type;
   const TI = effectiveType === "poll" ? I.poll : effectiveType === "link" ? I.link : effectiveType === "file" ? I.file : I.text;
   const canDelete = admin || item.user.id === me.id;
   const mine = item.user.id === me.id;
   return (
-    <article className={`card ${dense ? "dense" : ""} ${mine ? "mine" : ""} ${isNew ? "is-new" : ""}`} style={style} data-type={item.type} data-item-id={item.id} draggable={false} tabIndex={0} title={admin ? "우클릭하여 게시물 관리" : undefined}>
+    <article
+      aria-current={selected || undefined}
+      onClick={onOpen && ((event) => {
+        if ((event.target as Element).closest("button, a, input, label, summary") || window.getSelection()?.toString()) return;
+        onOpen(item.id, event.currentTarget);
+      })}
+      onKeyDown={onOpen && ((event) => {
+        if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+        event.preventDefault();
+        onOpen(item.id, event.currentTarget);
+      })}
+      className={`card ${onOpen ? "preview" : ""} ${dense ? "dense" : ""} ${mine ? "mine" : ""} ${isNew ? "is-new" : ""}`} style={style} data-type={item.type} data-item-id={item.id} draggable={false} tabIndex={0} title={admin ? "우클릭하여 게시물 관리" : undefined}>
       <div className="card-head"><Avatar user={item.user} s={dense ? 22 : 26} /><span className="card-author">{item.user.display || item.user.nick}</span>{item.user.admin && <span className="badge-admin">관리자</span>}{mine && !item.user.admin && <span className="badge-me">나</span>}<span className="card-type"><TI s={12} />{{ text: "텍스트", link: "링크", file: "파일", poll: "투표" }[effectiveType]}</span><span className="card-time" title={fmtTime(item.t)}>{relTime(item.t)}</span><span className="card-actions">{admin && <button className={`ia ia-pin ${isPinned || item.pinned ? "is-pinned" : ""}`} title={item.pinned ? "고정 해제" : "상단 고정"} onClick={() => onTogglePin(item)}><I.pin s={15} /></button>}<button className="ia" title="원본 링크 열기" aria-label="원본 링크 열기" onClick={() => { const url = new URL(`/x/${encodeURIComponent(item.id)}`, window.location.origin).toString(); window.open(url, "_blank", "noopener,noreferrer"); }}><I.link s={15} /></button><button className="ia" title="복사" onClick={() => onCopy(item)}><I.copy s={15} /></button>{canDelete && <button className="ia ia-del" title="삭제" onClick={() => onDelete(item)}><I.trash s={15} /></button>}</span></div>
       <div className="card-body">{item.type === "text" && <TextBody item={item} reactions={reactions} myId={me.id} onReact={onReact} onTaskToggle={onTaskToggle} />}{item.type === "link" && item.link && <LinkBody link={item.link} />}{item.type === "file" && item.file && <FileBody file={item.file} />}</div>
       <Reactions itemId={item.id} reactions={reactions} myId={me.id} onReact={onReact} />
@@ -2035,12 +2103,12 @@ function Reactions({ itemId, reactions, myId, onReact }: { itemId: string; react
   return <div className="rxn-row" ref={ref}>{entries.map(([emoji, ids]) => <button key={emoji} className={`rxn-pill ${ids.includes(myId) ? "mine" : ""}`} onClick={() => onReact(itemId, emoji)}><span className="rxn-em">{emoji}</span><span className="rxn-count">{ids.length}</span></button>)}<div className="rxn-add-wrap"><button className={`rxn-add ${open ? "open" : ""}`} title="리액션 추가" onClick={() => setOpen((v) => !v)}>+</button>{open && <div className="rxn-picker">{PRESET_EMOJIS.map((emoji) => <button key={emoji} className="rxn-pick-btn" onClick={() => { onReact(itemId, emoji); setOpen(false); }}>{emoji}</button>)}</div>}</div></div>;
 }
 
-function PinnedSection({ items, me, admin, onDelete, onCopy, onReact, reactions, onTogglePin, onTaskToggle, dense }: { items: ItemRecord[]; me: UserRecord; admin: boolean; onDelete: (item: ItemRecord) => void; onCopy: (item: ItemRecord) => void; onReact: (itemId: string, emoji: string) => void; reactions: BoardPayload["reactions"]; onTogglePin: (item: ItemRecord) => void; onTaskToggle: (itemId: string, taskIndex: number, checked: boolean) => void; dense: boolean }) {
+function PinnedSection({ onOpen, selectedId, items, me, admin, onDelete, onCopy, onReact, reactions, onTogglePin, onTaskToggle, dense }: { onOpen: OpenDetail; selectedId: string | null; items: ItemRecord[]; me: UserRecord; admin: boolean; onDelete: (item: ItemRecord) => void; onCopy: (item: ItemRecord) => void; onReact: (itemId: string, emoji: string) => void; reactions: BoardPayload["reactions"]; onTogglePin: (item: ItemRecord) => void; onTaskToggle: (itemId: string, taskIndex: number, checked: boolean) => void; dense: boolean }) {
   const [idx, setIdx] = useState(0);
   if (!items.length) return null;
   const safeIdx = Math.min(idx, items.length - 1);
   const behind = [1, 2].map((d) => items[(safeIdx + d) % items.length]).filter(Boolean).slice(0, Math.max(0, items.length - 1));
-  return <div className="pinned-section"><div className="pinned-head"><I.pin s={13} /><span className="pinned-lbl">고정된 게시물</span>{items.length > 1 && <span className="pinned-nav"><button className="pnav-btn" onClick={() => setIdx((v) => (v - 1 + items.length) % items.length)} title="이전">‹</button><span className="pnav-pos">{safeIdx + 1} / {items.length}</span><button className="pnav-btn" onClick={() => setIdx((v) => (v + 1) % items.length)} title="다음">›</button></span>}</div><div className="pinned-pile">{behind.reverse().map((item, i) => <div key={item.id} className="pinned-slot behind" style={{ "--dist": i + 1 } as React.CSSProperties}><ItemCard item={item} me={me} admin={admin} onDelete={onDelete} onCopy={onCopy} onReact={onReact} reactions={reactions[item.id] ?? {}} dense={dense} isPinned onTogglePin={onTogglePin} onTaskToggle={onTaskToggle} /></div>)}<div className="pinned-slot cur"><ItemCard item={items[safeIdx]} me={me} admin={admin} onDelete={onDelete} onCopy={onCopy} onReact={onReact} reactions={reactions[items[safeIdx].id] ?? {}} dense={dense} isPinned onTogglePin={onTogglePin} onTaskToggle={onTaskToggle} /></div></div></div>;
+  return <div className="pinned-section"><div className="pinned-head"><I.pin s={13} /><span className="pinned-lbl">고정된 게시물</span>{items.length > 1 && <span className="pinned-nav"><button className="pnav-btn" onClick={() => setIdx((v) => (v - 1 + items.length) % items.length)} title="이전">‹</button><span className="pnav-pos">{safeIdx + 1} / {items.length}</span><button className="pnav-btn" onClick={() => setIdx((v) => (v + 1) % items.length)} title="다음">›</button></span>}</div><div className="pinned-pile">{behind.reverse().map((item, i) => <div key={item.id} inert className="pinned-slot behind" style={{ "--dist": i + 1 } as React.CSSProperties}><ItemCard item={item} me={me} admin={admin} onDelete={onDelete} onCopy={onCopy} onReact={onReact} reactions={reactions[item.id] ?? {}} dense={dense} isPinned onTogglePin={onTogglePin} onTaskToggle={onTaskToggle} /></div>)}<div className="pinned-slot cur"><ItemCard onOpen={onOpen} selected={items[safeIdx].id === selectedId} item={items[safeIdx]} me={me} admin={admin} onDelete={onDelete} onCopy={onCopy} onReact={onReact} reactions={reactions[items[safeIdx].id] ?? {}} dense={dense} isPinned onTogglePin={onTogglePin} onTaskToggle={onTaskToggle} /></div></div></div>;
 }
 
 function EmptyState() {
