@@ -1278,7 +1278,7 @@ function MoveChannelModal({ admin, channels, item, onClose, onMoved }: { admin: 
           {destinations.map((channel) => (
             <label className={`move-channel-option ${selected === channel.id ? "selected" : ""}`} key={channel.id}>
               <input type="radio" name="destination-channel" value={channel.id} checked={selected === channel.id} onChange={() => setSelected(channel.id)} />
-              <span className="move-channel-mark" aria-hidden="true">{channel.type === "submission" ? <I.clip s={15} /> : <I.hash s={15} />}</span>
+              <span className="move-channel-mark" aria-hidden="true"><ChannelIcon channel={channel} size={15} /></span>
               <span><strong>{channel.name}</strong><small>/{channel.slug}</small></span>
             </label>
           ))}
@@ -1571,7 +1571,7 @@ function Channels({ channels, current, counts, admin, onPick, onAdd, onEdit, onA
               aria-haspopup={admin ? "menu" : undefined}
               title={admin ? "두 번 탭하거나 우클릭하여 채널 관리" : undefined}
             >
-              {channel.type === "submission" ? <I.clip s={13} /> : <I.hash s={13} />}
+              <ChannelIcon channel={channel} />
               {channel.name}
               {counts[channel.id] ? <span className="ch-count">{counts[channel.id]}</span> : null}
             </button>
@@ -1634,7 +1634,7 @@ function Channels({ channels, current, counts, admin, onPick, onAdd, onEdit, onA
             tabIndex={-1}
             aria-hidden="true"
           >
-            {activeChannel.type === "submission" ? <I.clip s={13} /> : <I.hash s={13} />}
+            <ChannelIcon channel={activeChannel} />
             {activeChannel.name}
             {counts[activeChannel.id] ? <span className="ch-count">{counts[activeChannel.id]}</span> : null}
           </button>
@@ -1642,6 +1642,13 @@ function Channels({ channels, current, counts, admin, onPick, onAdd, onEdit, onA
       </DragOverlay>
     </DndContext>
   );
+}
+
+function ChannelIcon({ channel, size = 13 }: { channel: ChannelRecord; size?: number }) {
+  if (channel.isLive && channel.liveActive && !channel.archived && !channel.hidden) {
+    return <span className="channel-live-dot" aria-hidden="true" />;
+  }
+  return channel.type === "submission" ? <I.clip s={size} /> : <I.hash s={size} />;
 }
 
 function SortableChannelChip({ channel, current, count, admin, suppressClick, onPick, onOpenMenu, onTouchTapStart, onTouchTapMove, onTouchTapEnd, onTouchTapCancel }: {
@@ -1697,7 +1704,7 @@ function SortableChannelChip({ channel, current, count, admin, suppressClick, on
       aria-haspopup={admin ? "menu" : undefined}
       title={admin ? "가로 스와이프하여 채널 이동 · 길게 눌러 순서 변경 · 두 번 탭하거나 우클릭하여 관리" : undefined}
     >
-      {channel.type === "submission" ? <I.clip s={13} /> : <I.hash s={13} />}
+      <ChannelIcon channel={channel} />
       {channel.name}
       {count ? <span className="ch-count">{count}</span> : null}
     </button>
