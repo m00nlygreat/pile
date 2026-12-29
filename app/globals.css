@@ -235,10 +235,10 @@ kbd {
 .chip.on { background: var(--surface); color: var(--ink); border-color: var(--hair-2); box-shadow: var(--shadow-card); font-weight: 600; }
 .chip.on svg { opacity: .75; color: var(--accent); }
 .chip.is-submission svg { color: var(--accent-ink); opacity: .65; }
-.channel-live-dot { display: grid; place-items: center; flex: 0 0 13px; width: 13px; height: 13px; }
-.channel-live-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #e03131; }
+.channel-live-dot { flex: none; fill: #e03131; }
+.chip svg.channel-live-dot { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .channel-live-dot::before { animation: channel-live-pulse 3s ease-in-out infinite; }
+  .channel-live-dot circle { animation: channel-live-pulse 3s ease-in-out infinite; }
 }
 @keyframes channel-live-pulse {
   0%, 100% { opacity: 1; }

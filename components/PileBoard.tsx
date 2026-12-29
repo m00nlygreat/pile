@@ -1646,7 +1646,11 @@ function Channels({ channels, current, counts, admin, onPick, onAdd, onEdit, onA
 
 function ChannelIcon({ channel, size = 13 }: { channel: ChannelRecord; size?: number }) {
   if (channel.isLive && channel.liveActive && !channel.archived && !channel.hidden) {
-    return <span className="channel-live-dot" aria-hidden="true" />;
+    return (
+      <svg className="channel-live-dot" width={14} height={14} viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx={7} cy={7} r={4} />
+      </svg>
+    );
   }
   return channel.type === "submission" ? <I.clip s={size} /> : <I.hash s={size} />;
 }
